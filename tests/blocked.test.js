@@ -32,23 +32,16 @@ async function setupBlocked(savedPages) {
 // ─── TO READ section ─────────────────────────────────────────────────────────
 
 describe('blocked page TO READ section', () => {
-  test('section stays hidden when no saved page has a deadline', async () => {
-    await setupBlocked([
-      { url: 'plain', site: 'x.com', pageType: 'article', savedAt: 1 },
-    ]);
-
-    expect(document.getElementById('toread-section').hidden).toBe(true);
-  });
-
-  test('section stays hidden when there are no saved pages', async () => {
+  test('section is hidden when no items have a readBy deadline', async () => {
     await setupBlocked([]);
+    expect(document.getElementById('toread-section').hidden).toBe(true);
 
+    await setupBlocked([{ url: 'plain', site: 'x.com', pageType: 'article', savedAt: 1 }]);
     expect(document.getElementById('toread-section').hidden).toBe(true);
   });
 
   test('section becomes visible when TO READ items exist', async () => {
     await setupBlocked([toreadEntry('a', Date.now() + DAY_MS)]);
-
     expect(document.getElementById('toread-section').hidden).toBe(false);
   });
 
@@ -67,21 +60,15 @@ describe('blocked page TO READ section', () => {
 
   test('item titles are plain text, not links', async () => {
     await setupBlocked([toreadEntry('a', Date.now() + DAY_MS)]);
-
     expect(document.querySelector('#toread-list a')).toBeNull();
   });
 
-  test('each row shows the site favicon', async () => {
+  test('each row shows favicon and humanized site name', async () => {
     await setupBlocked([toreadEntry('a', Date.now() + DAY_MS)]);
 
     const img = document.querySelector('.toread-item .favicon-wrap img');
     expect(img).not.toBeNull();
     expect(img.src).toContain('s2/favicons?domain=github.com');
-  });
-
-  test('meta line shows the site name', async () => {
-    await setupBlocked([toreadEntry('a', Date.now() + DAY_MS)]);
-
     expect(document.querySelector('.toread-meta').textContent).toBe('Github');
   });
 
@@ -110,7 +97,7 @@ describe('blocked page Open List', () => {
     ...[1, 2, 4, 8, 12, 20, 40].map((d, i) => toreadEntry(`u${i + 1}`, Date.now() + d * DAY_MS)),
   ];
 
-  test('opens the presented list (top 6) directly in a new window, no selection step', async () => {
+  test('opens the presented list (top 6) directly in a new window', async () => {
     await setupBlocked(entries);
     document.getElementById('open-list-btn').click();
     await flushPromises();
@@ -127,14 +114,5 @@ describe('blocked page Open List', () => {
     await flushPromises();
 
     expect(chrome.windows.create).not.toHaveBeenCalled();
-  });
-
-  test('the whole Open List section stays hidden when nothing is due (only the top section shows)', async () => {
-    await setupBlocked([{ url: 'plain', site: 'x.com', pageType: 'article', savedAt: 1 }]);
-
-    const section = document.getElementById('toread-section');
-    expect(section.hidden).toBe(true);
-    // The Open List button lives inside that section, so it's hidden too.
-    expect(document.getElementById('open-list-btn').closest('#toread-section')).toBe(section);
   });
 });

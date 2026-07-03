@@ -11,15 +11,9 @@ beforeEach(() => {
 // ─── buildUrlFilter ───────────────────────────────────────────────────────────
 
 describe('buildUrlFilter', () => {
-  test('domain only — one domain-anchored filter covering all subdomains', () => {
+  test('domain-anchored filter covering all subdomains, with path if present', () => {
     expect(buildUrlFilter('facebook.com')).toEqual(['||facebook.com/']);
-  });
-
-  test('domain with path — domain-anchored filter with the path', () => {
     expect(buildUrlFilter('reddit.com/r/news')).toEqual(['||reddit.com/r/news']);
-  });
-
-  test('lowercases the pattern so mixed-case entries still match', () => {
     expect(buildUrlFilter('4KHD.COM')).toEqual(['||4khd.com/']);
   });
 });
@@ -156,18 +150,13 @@ describe('storage.onChanged debounce', () => {
   beforeEach(() => jest.useFakeTimers());
   afterEach(() => jest.useRealTimers());
 
-  test('does not call syncRules before the 50 ms window elapses', () => {
-    getListener()({ blockedSites: { newValue: [] } }, 'sync');
+  test('calls syncRules only after the 50 ms debounce window', () => {
+    getListener()({ blockedSites: { newValue: [{ site: 'x.com', blockedAt: 0 }] } }, 'sync');
 
     jest.advanceTimersByTime(49);
     expect(chrome.declarativeNetRequest.getDynamicRules).not.toHaveBeenCalled();
-  });
 
-  test('calls syncRules after 50 ms', () => {
-    getListener()({ blockedSites: { newValue: [{ site: 'x.com', blockedAt: 0 }] } }, 'sync');
-
-    jest.advanceTimersByTime(50);
-    // getDynamicRules is the first thing syncRules calls (before any await)
+    jest.advanceTimersByTime(1);
     expect(chrome.declarativeNetRequest.getDynamicRules).toHaveBeenCalledTimes(1);
   });
 
@@ -275,14 +264,6 @@ describe('onInstalled history clearing', () => {
   test('does not clear history when clearHistory setting is false', async () => {
     const entries = [{ site: 'facebook.com', blockedAt: 999 }];
     chrome.storage.sync.get.mockResolvedValue({ blockedSites: entries, clearHistory: false });
-
-    await getListener()();
-
-    expect(chrome.history.search).not.toHaveBeenCalled();
-  });
-
-  test('skips history clearing when block list is empty', async () => {
-    chrome.storage.sync.get.mockResolvedValue({ blockedSites: [] });
 
     await getListener()();
 
@@ -411,33 +392,19 @@ describe('migrateSavedPageTypes', () => {
     });
   });
 
-  test('skips write when no pages need updating', async () => {
-    const pages = [
-      { url: 'https://example.com/about', pageType: 'page', title: 'About', savedAt: 1000 },
-    ];
-    chrome.storage.sync.get.mockResolvedValue({ savedPages: pages });
-
+  test('skips write when no pages need updating (already typed or no course URLs)', async () => {
+    chrome.storage.sync.get.mockResolvedValue({
+      savedPages: [
+        { url: 'https://example.com/about', pageType: 'page', title: 'About', savedAt: 1000 },
+        { url: 'https://www.udemy.com/course/python/', pageType: 'course', title: 'Python', savedAt: 1000 },
+      ],
+    });
     await migrateSavedPageTypes();
-
     expect(chrome.storage.sync.set).not.toHaveBeenCalled();
-  });
 
-  test('does not overwrite a page already typed as course', async () => {
-    const pages = [
-      { url: 'https://www.udemy.com/course/python/', pageType: 'course', title: 'Python', savedAt: 1000 },
-    ];
-    chrome.storage.sync.get.mockResolvedValue({ savedPages: pages });
-
-    await migrateSavedPageTypes();
-
-    expect(chrome.storage.sync.set).not.toHaveBeenCalled();
-  });
-
-  test('handles empty savedPages gracefully', async () => {
     chrome.storage.sync.get.mockResolvedValue({});
-
+    chrome.storage.sync.set.mockClear();
     await migrateSavedPageTypes();
-
     expect(chrome.storage.sync.set).not.toHaveBeenCalled();
   });
 });

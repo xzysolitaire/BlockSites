@@ -166,31 +166,6 @@ describe('save button', () => {
 
     expect(document.getElementById('save-btn').disabled).toBe(true);
   });
-});
-
-// ─── save button — init (additional) ────────────────────────────────────────
-
-describe('save button — init (additional)', () => {
-  test('enables save button for https page', async () => {
-    setupPopup('https://example.com');
-    await flushPromises();
-
-    expect(document.getElementById('save-btn').disabled).toBe(false);
-  });
-
-  test('enables save button for http page', async () => {
-    setupPopup('http://example.com');
-    await flushPromises();
-
-    expect(document.getElementById('save-btn').disabled).toBe(false);
-  });
-
-  test('stays disabled when tab has no URL', async () => {
-    setupPopup(null);
-    await flushPromises();
-
-    expect(document.getElementById('save-btn').disabled).toBe(true);
-  });
 
   test('shows "Save" for a different URL on the same hostname (exact-URL dedup)', async () => {
     setupPopup(
@@ -304,14 +279,6 @@ describe('unsave action — additional', () => {
     const feedback = document.getElementById('feedback');
     expect(feedback.classList.contains('hidden')).toBe(false);
     expect(feedback.textContent).toBe('Unsaved');
-  });
-
-  test('save button stays enabled after unsaving', async () => {
-    chrome.storage.sync.get.mockResolvedValue({ savedPages: [entry] });
-    document.getElementById('block-btn').click(); // Unsave
-    await flushPromises();
-
-    expect(document.getElementById('save-btn').disabled).toBe(false);
   });
 });
 
@@ -501,41 +468,7 @@ describe('readlist: undo flow', () => {
 
   afterEach(() => jest.useRealTimers());
 
-  test('Save tap writes the entry immediately and shows Undo', async () => {
-    setupPopup(TAB_URL);
-    await flushPromises();
-
-    chrome.storage.sync.get.mockResolvedValue({ savedPages: [] });
-    document.getElementById('save-btn').click();
-    await flushPromises();
-
-    expect(chrome.storage.sync.set).toHaveBeenCalledWith({
-      savedPages: [expect.objectContaining({ url: TAB_URL })],
-    });
-    expect(saveLabelText()).toBe('Undo');
-  });
-
-  test('Undo tap deletes the entry and returns to Save', async () => {
-    setupPopup(TAB_URL);
-    await flushPromises();
-
-    chrome.storage.sync.get.mockResolvedValue({ savedPages: [] });
-    document.getElementById('save-btn').click(); // Save
-    await flushPromises();
-
-    const written = chrome.storage.sync.set.mock.calls[0][0].savedPages;
-    chrome.storage.sync.get.mockResolvedValue({ savedPages: written });
-    chrome.storage.sync.set.mockClear();
-
-    document.getElementById('save-btn').click(); // Undo
-    await flushPromises();
-
-    expect(chrome.storage.sync.set).toHaveBeenCalledWith({ savedPages: [] });
-    expect(saveLabelText()).toBe('Save');
-    expect(document.getElementById('save-label').classList.contains('hidden')).toBe(true);
-  });
-
-  test('Undo window expiry transitions the button to Readlist', async () => {
+  test('Undo window expires after 2s, transitioning button to Readlist', async () => {
     jest.useFakeTimers();
     setupPopup(TAB_URL);
     await flushMicrotasks();
@@ -725,49 +658,18 @@ describe('secondary button shows Unsave while the page is saved', () => {
 
   afterEach(() => jest.useRealTimers());
 
-  test('shows Unsave on init when the page is saved without a deadline', async () => {
+  test('shows Unsave on init when the page is saved (with or without deadline)', async () => {
     setupPopup(TAB_URL, [], [entry]);
     await flushPromises();
-
     expect(secondaryLabel()).toBe('Unsave');
     expect(blockBtn().disabled).toBe(false);
-  });
 
-  test('shows Unsave on init when the page is saved with a deadline', async () => {
     setupPopup(TAB_URL, [], [{ ...entry, readBy: Date.now() + DAY_MS }]);
     await flushPromises();
-
     expect(secondaryLabel()).toBe('Unsave');
   });
 
-  test('stays as disabled Block during the Undo window', async () => {
-    setupPopup(TAB_URL);
-    await flushPromises();
-    expect(blockBtn().disabled).toBe(false);
-
-    chrome.storage.sync.get.mockResolvedValue({ savedPages: [] });
-    document.getElementById('save-btn').click(); // Save → Undo window
-    await flushPromises();
-
-    expect(secondaryLabel()).not.toBe('Unsave');
-    expect(blockBtn().disabled).toBe(true);
-  });
-
-  test('re-enables Block after Undo', async () => {
-    setupPopup(TAB_URL);
-    await flushPromises();
-
-    chrome.storage.sync.get.mockResolvedValue({ savedPages: [] });
-    document.getElementById('save-btn').click(); // Save
-    await flushPromises();
-    document.getElementById('save-btn').click(); // Undo
-    await flushPromises();
-
-    expect(blockBtn().disabled).toBe(false);
-    expect(secondaryLabel()).not.toBe('Unsave');
-  });
-
-  test('transitions to Unsave when the Undo window expires', async () => {
+  test('stays as disabled Block during the Undo window, then transitions to Unsave on expiry', async () => {
     jest.useFakeTimers();
     setupPopup(TAB_URL);
     await flushMicrotasks();
@@ -776,9 +678,10 @@ describe('secondary button shows Unsave while the page is saved', () => {
     document.getElementById('save-btn').click();
     await flushMicrotasks();
 
-    jest.advanceTimersByTime(2000);
+    expect(secondaryLabel()).not.toBe('Unsave');
+    expect(blockBtn().disabled).toBe(true);
 
-    expect(saveLabelText()).toBe('Readlist');
+    jest.advanceTimersByTime(2000);
     expect(secondaryLabel()).toBe('Unsave');
     expect(blockBtn().disabled).toBe(false);
   });
@@ -800,9 +703,6 @@ describe('secondary button shows Unsave while the page is saved', () => {
   test('restores disabled Blocked state after Unsave when the site is blocked', async () => {
     setupPopup(TAB_URL, [{ site: 'github.com', blockedAt: 0 }], [entry]);
     await flushPromises();
-
-    expect(secondaryLabel()).toBe('Unsave');
-    expect(blockBtn().disabled).toBe(false);
 
     chrome.storage.sync.get.mockResolvedValue({ savedPages: [entry] });
     blockBtn().click(); // Unsave

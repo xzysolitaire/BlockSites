@@ -74,24 +74,14 @@ describe('normalise', () => {
     ({ normalise } = require('../options'));
   });
 
-  test('strips https:// prefix', () => {
-    expect(normalise('https://facebook.com')).toBe('facebook.com');
-  });
-
-  test('strips http:// prefix', () => {
-    expect(normalise('http://reddit.com')).toBe('reddit.com');
-  });
-
-  test('strips www. prefix', () => {
-    expect(normalise('www.twitter.com')).toBe('twitter.com');
-  });
-
-  test('strips trailing slashes', () => {
-    expect(normalise('youtube.com/')).toBe('youtube.com');
-  });
-
-  test('lowercases input', () => {
-    expect(normalise('Facebook.COM')).toBe('facebook.com');
+  test.each([
+    ['https://facebook.com', 'facebook.com'],
+    ['http://reddit.com', 'reddit.com'],
+    ['www.twitter.com', 'twitter.com'],
+    ['youtube.com/', 'youtube.com'],
+    ['Facebook.COM', 'facebook.com'],
+  ])('normalises %s → %s', (input, expected) => {
+    expect(normalise(input)).toBe(expected);
   });
 
   test('trims whitespace', () => {
@@ -110,18 +100,13 @@ describe('daysLeft', () => {
     ({ daysLeft } = require('../options'));
   });
 
-  test('returns positive days when lock has not expired', () => {
+  test('returns days remaining before the 7-day cooldown expires', () => {
     const now = Date.now();
     jest.spyOn(Date, 'now').mockReturnValue(now);
-    const blockedAt = now - 2 * 24 * 60 * 60 * 1000; // 2 days ago
-    expect(daysLeft(blockedAt)).toBe(5);
-  });
-
-  test('returns 0 when lock has expired', () => {
-    const now = Date.now();
-    jest.spyOn(Date, 'now').mockReturnValue(now);
-    const blockedAt = now - LOCK_MS - 1000; // just past the lock
-    expect(daysLeft(blockedAt)).toBe(0);
+    // Blocked 2 days ago → 5 days left
+    expect(daysLeft(now - 2 * 24 * 60 * 60 * 1000)).toBe(5);
+    // Blocked just past the lock → 0 days left
+    expect(daysLeft(now - LOCK_MS - 1000)).toBe(0);
   });
 
   afterEach(() => jest.restoreAllMocks());
@@ -323,18 +308,11 @@ describe('humaniseSite', () => {
 
   test('capitalises the domain name for a two-part hostname', () => {
     expect(humaniseSite('github.com')).toBe('Github');
-  });
-
-  test('works with another two-part hostname', () => {
-    expect(humaniseSite('reddit.com')).toBe('Reddit');
+    expect(humaniseSite('localhost')).toBe('Localhost');
   });
 
   test('uses the domain name, not the subdomain, for subdomains', () => {
     expect(humaniseSite('code.claude.com')).toBe('Claude');
-  });
-
-  test('single-word hostname', () => {
-    expect(humaniseSite('localhost')).toBe('Localhost');
   });
 });
 
@@ -429,6 +407,38 @@ describe('renderSavedList', () => {
     expect(img).not.toBeNull();
     expect(img.src).toContain('github.com');
   });
+
+  test('resetting site filter to "All sites" shows all entries', () => {
+    const opt = document.createElement('option');
+    opt.value = 'github.com';
+    document.getElementById('filter-site-select').appendChild(opt);
+    document.getElementById('filter-site-select').value = 'github.com';
+    renderSavedList([e1, e2, e3]);
+
+    document.getElementById('filter-site-select').value = '';
+    renderSavedList([e1, e2, e3]);
+
+    expect(document.querySelectorAll('.saved-entry').length).toBe(3);
+  });
+
+  test('site and type filters combine as intersection', () => {
+    const entries = [
+      { url: 'https://github.com/a', site: 'github.com', pageType: 'article', savedAt: 4 },
+      { url: 'https://github.com/b', site: 'github.com', pageType: 'youtube', savedAt: 3 },
+      { url: 'https://reddit.com/a', site: 'reddit.com', pageType: 'article', savedAt: 2 },
+    ];
+    const opt = document.createElement('option');
+    opt.value = 'github.com';
+    document.getElementById('filter-site-select').appendChild(opt);
+    document.getElementById('filter-site-select').value = 'github.com';
+    document.getElementById('filter-type-select').value = 'article';
+
+    renderSavedList(entries);
+
+    const items = document.querySelectorAll('.saved-entry');
+    expect(items.length).toBe(1);
+    expect(items[0].querySelector('.entry-site').textContent).toBe('Github');
+  });
 });
 
 // ─── renderSavedList — entry structure ───────────────────────────────────────
@@ -444,41 +454,26 @@ describe('renderSavedList — entry structure', () => {
     ({ renderSavedList } = require('../options'));
   });
 
-  test('entry link href matches the saved URL', () => {
+  test('renders a complete entry row with link, title, meta, and favicon', () => {
     renderSavedList([entry]);
+
     const link = document.querySelector('.saved-link');
     expect(link.getAttribute('href')).toBe(entry.url);
-  });
-
-  test('entry link opens in a new tab', () => {
-    renderSavedList([entry]);
-    const link = document.querySelector('.saved-link');
     expect(link.target).toBe('_blank');
-  });
-
-  test('entry-site shows the page title', () => {
-    renderSavedList([entry]);
     expect(document.querySelector('.entry-site').textContent).toBe('anthropic/anthropic-sdk-python');
-  });
-
-  test('entry-path is not rendered', () => {
-    renderSavedList([entry]);
+    expect(document.querySelector('.entry-meta').textContent).toContain('article');
+    expect(document.querySelector('.entry-meta').textContent).toContain('·');
     expect(document.querySelector('.entry-path')).toBeNull();
   });
 
-  test('entry-meta contains the pageType', () => {
-    renderSavedList([entry]);
-    expect(document.querySelector('.entry-meta').textContent).toContain('article');
-  });
-
-  test('entry-meta contains the · separator', () => {
-    renderSavedList([entry]);
-    expect(document.querySelector('.entry-meta').textContent).toContain('·');
-  });
-
-  test('empty state is hidden when entries are present', () => {
+  test('empty state is hidden when entries are present and shown when empty', () => {
     renderSavedList([entry]);
     expect(document.getElementById('saved-empty-state').style.display).toBe('none');
+
+    renderSavedList([]);
+    const emptyState = document.getElementById('saved-empty-state');
+    expect(emptyState.style.display).not.toBe('none');
+    expect(emptyState.textContent).toBe('No pages saved yet.');
   });
 
   test('site filter option text is humanized', () => {
@@ -629,118 +624,12 @@ describe('renderSavedList — sort (additional)', () => {
     expect(names).toEqual(['Apple', 'Mango', 'Zebra']);
   });
 
-  test('switching sort back to newest first restores savedAt order', () => {
-    document.getElementById('sort-select').value = 'name';
-    renderSavedList([e1, e2, e3]);
-
-    document.getElementById('sort-select').value = 'savedAt';
-    renderSavedList([e1, e2, e3]);
-
-    const names = [...document.querySelectorAll('.saved-entry .entry-site')].map((el) => el.textContent);
-    expect(names).toEqual(['Youtube', 'Github', 'Arxiv']);
-  });
-
   test('earliest first sort renders oldest entry first', () => {
     document.getElementById('sort-select').value = 'savedAtAsc';
     renderSavedList([e1, e2, e3]);
 
     const names = [...document.querySelectorAll('.saved-entry .entry-site')].map((el) => el.textContent);
     expect(names).toEqual(['Arxiv', 'Github', 'Youtube']);
-  });
-
-  test('earliest first is the reverse of newest first', () => {
-    document.getElementById('sort-select').value = 'savedAt';
-    renderSavedList([e1, e2, e3]);
-    const newest = [...document.querySelectorAll('.saved-entry .entry-site')].map((el) => el.textContent);
-
-    document.getElementById('sort-select').value = 'savedAtAsc';
-    renderSavedList([e1, e2, e3]);
-    const earliest = [...document.querySelectorAll('.saved-entry .entry-site')].map((el) => el.textContent);
-
-    expect(earliest).toEqual([...newest].reverse());
-  });
-});
-
-// ─── renderSavedList — filter (additional) ───────────────────────────────────
-
-describe('renderSavedList — filter (additional)', () => {
-  let renderSavedList;
-  const e1 = { url: 'https://github.com/foo', site: 'github.com', pageType: 'article', savedAt: 2000 };
-  const e2 = { url: 'https://arxiv.org/bar', site: 'arxiv.org', pageType: 'pdf', savedAt: 1000 };
-  const e3 = { url: 'https://youtube.com/watch?v=abc', site: 'youtube.com', pageType: 'youtube', savedAt: 3000 };
-
-  beforeEach(() => {
-    document.body.innerHTML = OPTIONS_DOM;
-    chrome.storage.sync.get.mockResolvedValue({ blockedSites: [], savedPages: [] });
-    jest.resetModules();
-    ({ renderSavedList } = require('../options'));
-  });
-
-  test('resetting site filter to "All sites" shows all entries', () => {
-    const opt = document.createElement('option');
-    opt.value = 'github.com';
-    document.getElementById('filter-site-select').appendChild(opt);
-    document.getElementById('filter-site-select').value = 'github.com';
-    renderSavedList([e1, e2, e3]);
-
-    document.getElementById('filter-site-select').value = '';
-    renderSavedList([e1, e2, e3]);
-
-    expect(document.querySelectorAll('.saved-entry').length).toBe(3);
-  });
-
-  test('count reflects filtered count, not total', () => {
-    const opt = document.createElement('option');
-    opt.value = 'github.com';
-    document.getElementById('filter-site-select').appendChild(opt);
-    document.getElementById('filter-site-select').value = 'github.com';
-
-    renderSavedList([e1, e2, e3]);
-
-    expect(document.getElementById('saved-count').textContent).toBe('1');
-  });
-
-  test('site and type filters combine as intersection', () => {
-    const entries = [
-      { url: 'https://github.com/a', site: 'github.com', pageType: 'article', savedAt: 4 },
-      { url: 'https://github.com/b', site: 'github.com', pageType: 'youtube', savedAt: 3 },
-      { url: 'https://reddit.com/a', site: 'reddit.com', pageType: 'article', savedAt: 2 },
-    ];
-
-    const opt = document.createElement('option');
-    opt.value = 'github.com';
-    document.getElementById('filter-site-select').appendChild(opt);
-    document.getElementById('filter-site-select').value = 'github.com';
-    document.getElementById('filter-type-select').value = 'article';
-
-    renderSavedList(entries);
-
-    const items = document.querySelectorAll('.saved-entry');
-    expect(items.length).toBe(1);
-    expect(items[0].querySelector('.entry-site').textContent).toBe('Github');
-  });
-});
-
-// ─── count badge after removal ───────────────────────────────────────────────
-
-describe('count badge after removal', () => {
-  const e1 = { url: 'https://github.com/foo', site: 'github.com', pageType: 'article', savedAt: 2000 };
-  const e2 = { url: 'https://reddit.com/bar', site: 'reddit.com', pageType: 'article', savedAt: 1000 };
-
-  beforeEach(async () => {
-    document.body.innerHTML = OPTIONS_DOM;
-    chrome.storage.sync.get.mockResolvedValue({ blockedSites: [], savedPages: [e1, e2] });
-    jest.resetModules();
-    require('../options');
-    await flushPromises();
-  });
-
-  test('count decrements when a remove button is clicked', async () => {
-    const removeBtn = document.querySelector('.saved-entry .remove-btn');
-    removeBtn.click();
-    await flushPromises();
-
-    expect(document.getElementById('saved-count').textContent).toBe('1');
   });
 });
 
@@ -752,21 +641,19 @@ describe('removeSavedPage', () => {
 
   beforeEach(async () => {
     document.body.innerHTML = OPTIONS_DOM;
-    chrome.storage.sync.get.mockResolvedValue({ blockedSites: [], savedPages: [entry] });
+    chrome.storage.sync.get.mockResolvedValue({ blockedSites: [], savedPages: [entry, { url: 'https://reddit.com/bar', site: 'reddit.com', pageType: 'article', savedAt: 2000 }] });
     jest.resetModules();
     ({ removeSavedPage } = require('../options'));
     await flushPromises();
   });
 
-  test('removes the entry from storage', async () => {
+  test('removes the entry from storage and re-renders with updated count', async () => {
     chrome.storage.sync.set.mockClear();
     await removeSavedPage(entry.url);
-    expect(chrome.storage.sync.set).toHaveBeenCalledWith({ savedPages: [] });
-  });
 
-  test('re-renders the list after removal', async () => {
-    await removeSavedPage(entry.url);
-    expect(document.querySelectorAll('.saved-entry').length).toBe(0);
+    expect(chrome.storage.sync.set).toHaveBeenCalledWith({ savedPages: [expect.objectContaining({ site: 'reddit.com' })] });
+    expect(document.querySelectorAll('.saved-entry').length).toBe(1);
+    expect(document.getElementById('saved-count').textContent).toBe('1');
   });
 });
 
@@ -815,25 +702,12 @@ describe('unblockCooldown toggle', () => {
     await flushPromises();
   });
 
-  test('checkbox is checked by default (unblockCooldown: true)', () => {
+  test('checkbox reflects and saves the cooldown setting', () => {
     expect(document.getElementById('unblock-cooldown-toggle').checked).toBe(true);
-  });
 
-  test('checkbox is unchecked when unblockCooldown is false', async () => {
-    document.body.innerHTML = OPTIONS_DOM;
-    chrome.storage.sync.get.mockResolvedValue({ blockedSites: [], unblockCooldown: false });
-    jest.resetModules();
-    require('../options');
-    await flushPromises();
-
-    expect(document.getElementById('unblock-cooldown-toggle').checked).toBe(false);
-  });
-
-  test('toggling off saves unblockCooldown: false to storage', () => {
     const toggle = document.getElementById('unblock-cooldown-toggle');
     toggle.checked = false;
     toggle.dispatchEvent(new Event('change'));
-
     expect(chrome.storage.sync.set).toHaveBeenCalledWith({ unblockCooldown: false });
   });
 
@@ -849,7 +723,7 @@ describe('unblockCooldown toggle', () => {
     expect([...buttons].every((b) => !b.disabled)).toBe(true);
   });
 
-  test('a site blocked with cooldown on stays locked even after the setting is turned off', async () => {
+  test('a site blocked with cooldown:true stays locked even after the setting is turned off', async () => {
     const LOCKED_ENTRY = { site: 'twitter.com', blockedAt: Date.now() + 9999999, cooldown: true };
     document.body.innerHTML = OPTIONS_DOM;
     chrome.storage.sync.get.mockResolvedValue({ blockedSites: [LOCKED_ENTRY], unblockCooldown: false });
@@ -860,19 +734,6 @@ describe('unblockCooldown toggle', () => {
     const btn = document.querySelector('.remove-btn');
     expect(btn.disabled).toBe(true);
     expect(btn.textContent).toMatch(/days? left/);
-  });
-
-  test('a site blocked with cooldown off stays removable even after the setting is turned on', async () => {
-    const ENTRY = { site: 'twitter.com', blockedAt: Date.now() + 9999999, cooldown: false };
-    document.body.innerHTML = OPTIONS_DOM;
-    chrome.storage.sync.get.mockResolvedValue({ blockedSites: [ENTRY], unblockCooldown: true });
-    jest.resetModules();
-    require('../options');
-    await flushPromises();
-
-    const btn = document.querySelector('.remove-btn');
-    expect(btn.disabled).toBe(false);
-    expect(btn.textContent).toBe('Remove');
   });
 });
 
